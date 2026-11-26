@@ -2,6 +2,9 @@
 
 **Raw interviews stay on the device. Clean briefings leave only when you say so.**
 
+- **Code:** https://github.com/Quantumwoof/fieldkeep
+- **Live demo:** https://fieldkeep.vercel.app
+
 FieldKeep is a privacy-first web app for community health workers, enumerators, and field researchers who take sensitive interview notes in places where the network drops — and where a name or phone number should never leave the laptop by accident.
 
 It was built for [#BuildHybridAI 2026](https://firebasehybridaihackathon.devpost.com/) using **Firebase AI Logic hybrid inference**: Gemini Nano 4 on-device when it is available, and Gemini 3.5 Flash-Lite in the cloud only after a human approves a *redacted* record.

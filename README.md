@@ -112,8 +112,8 @@ In the [Firebase console](https://console.firebase.google.com/):
 
 1. Create a project and add a **Web** app. Copy the web config into `.env.local` (`VITE_FIREBASE_API_KEY`, `AUTH_DOMAIN`, `PROJECT_ID`, `STORAGE_BUCKET`, `MESSAGING_SENDER_ID`, `APP_ID`).
 2. Open **AI Logic / AI Services**, choose the **Gemini Developer API** (not Vertex / Agent Platform), and enable it. Use a billing-not-required text model (`gemini-3.5-flash-lite` is the default; `gemini-3.8-flash` and `gemini-4-hydrogen` are also allow-listed).
-3. Enable **App Check**. Register the web app with **reCAPTCHA Enterprise** (Spark / Essentials is enough). Put the site key in `VITE_FIREBASE_RECAPTCHA_ENTERPRISE_SITE_KEY`.
-4. For localhost, set `VITE_FIREBASE_APPCHECK_DEBUG_TOKEN=true` in `.env.local` (gitignored) **or** run `localStorage.setItem("FIREBASE_APPCHECK_DEBUG_TOKEN", "true")` in the browser console, reload, and register the printed debug token under App Check → Manage debug tokens. The hackathon accepts debug tokens. Never commit a token.
+3. Enable **App Check**. The 100% free path is **reCAPTCHA v3**: in Firebase Console → App Check, register the web app with reCAPTCHA v3 and put the site key in `VITE_FIREBASE_RECAPTCHA_V3_SITE_KEY`. reCAPTCHA Enterprise (`VITE_FIREBASE_RECAPTCHA_ENTERPRISE_SITE_KEY`) also works if you already have a key; if both are set, v3 is used.
+4. For localhost, set `VITE_FIREBASE_APPCHECK_DEBUG_TOKEN=true` in `.env.local` (gitignored) **or** run `localStorage.setItem("FIREBASE_APPCHECK_DEBUG_TOKEN", "true")` in the browser console, reload, and register the printed debug token under App Check → Manage debug tokens. The debug token is installed on `globalThis.FIREBASE_APPCHECK_DEBUG_TOKEN` *before* `initializeAppCheck` runs. The hackathon accepts debug tokens. Never commit a token.
 5. Optionally publish Remote Config keys (`hygiene_default_privacy_lock`, `redaction_strictness`, `cloud_model`, `synthesis_model`). The app degrades to safe defaults if Remote Config is empty. Models not on the free allow-list are ignored.
 6. Add your Hosting or preview domains to App Check and to authorized domains.
 

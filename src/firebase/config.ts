@@ -14,7 +14,8 @@ export interface FirebaseWebConfig {
 export interface FieldKeepFirebaseSettings {
   configured: boolean;
   config: FirebaseWebConfig | null;
-  recaptchaSiteKey: string | null;
+  recaptchaV3SiteKey: string | null;
+  recaptchaEnterpriseSiteKey: string | null;
   /** true = mint a debug token; string = registered debug token. */
   appCheckDebugToken: boolean | string | undefined;
   missing: string[];
@@ -50,7 +51,8 @@ export function readFirebaseSettings(): FieldKeepFirebaseSettings {
   const storageBucket = readEnv("VITE_FIREBASE_STORAGE_BUCKET");
   const messagingSenderId = readEnv("VITE_FIREBASE_MESSAGING_SENDER_ID");
   const appId = readEnv("VITE_FIREBASE_APP_ID");
-  const recaptcha = readEnv("VITE_FIREBASE_RECAPTCHA_ENTERPRISE_SITE_KEY");
+  const recaptchaV3 = readEnv("VITE_FIREBASE_RECAPTCHA_V3_SITE_KEY");
+  const recaptchaEnterprise = readEnv("VITE_FIREBASE_RECAPTCHA_ENTERPRISE_SITE_KEY");
 
   const missing: string[] = [];
   if (!apiKey) missing.push("VITE_FIREBASE_API_KEY");
@@ -73,7 +75,8 @@ export function readFirebaseSettings(): FieldKeepFirebaseSettings {
   return {
     configured,
     config,
-    recaptchaSiteKey: recaptcha || null,
+    recaptchaV3SiteKey: recaptchaV3 || null,
+    recaptchaEnterpriseSiteKey: recaptchaEnterprise || null,
     appCheckDebugToken: readDebugToken(),
     missing,
   };

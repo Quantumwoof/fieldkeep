@@ -50,3 +50,21 @@ export function formatWhen(iso?: string): string {
     return iso;
   }
 }
+
+/** Exact, honest review-gate copy from the SDK inferenceSource. */
+export function hygienePrivacyCopy(meta: InferenceMeta | undefined): string {
+  if (!meta) {
+    return "Inspect every redaction, then explicitly approve a cloud briefing. Raw notes stay in this browser until you approve a briefing.";
+  }
+  if (meta.source === "on_device") {
+    return "Raw notes stayed on this device (0 B sent to cloud).";
+  }
+  return `Privacy Lock was off — hygiene ran in the cloud (${formatBytes(meta.payloadBytesToCloud)} sent). Redacted record still requires your approval before briefing.`;
+}
+
+export type SessionErrorClearEvent = "hygiene-start" | "privacy-lock-toggle" | "hygiene-success";
+
+/** Session error banners must be cleared on these events so a failed lock-on run cannot linger. */
+export function clearedSessionError(_event: SessionErrorClearEvent): null {
+  return null;
+}

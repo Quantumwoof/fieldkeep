@@ -1,5 +1,12 @@
 import { SYNTHETIC_DISCLAIMER, SYNTHETIC_FIXTURES } from "./data/fixtures";
-import { probeChrome, type ChromeDiagnostics } from "./diagnostics/chrome";
+import {
+  availabilityNotes,
+  onDeviceCapableLabel,
+  probeChrome,
+  probeLanguageModelAvailability,
+  ON_DEVICE_UNAVAILABLE_MESSAGE,
+  type ChromeDiagnostics,
+} from "./diagnostics/chrome";
 import { getFirebaseApp, readFirebaseSettings, type FieldKeepFirebaseSettings } from "./firebase/config";
 import { initAppCheck } from "./firebase/app-check";
 import { DEFAULT_REMOTE_FLAGS, loadRemoteFlags, type RemoteFlags } from "./firebase/remote-config";
@@ -18,7 +25,9 @@ import {
   saveInterview,
 } from "./storage/interviews";
 import type { BenchmarkRow, InterviewRecord, StoredImage } from "./types";
-import { escapeHtml, formatWhen, metaBadge } from "./ui/format";
+import { clearedSessionError, escapeHtml, formatWhen, hygienePrivacyCopy, metaBadge } from "./ui/format";
+import { cloudModelLabel } from "./firebase/hybrid";
+import { FREE_CLOUD_MODELS, type FreeCloudModel } from "./types";
 
 type Tab = "capture" | "review" | "briefing" | "benchmark" | "library";
 
@@ -29,7 +38,7 @@ interface AppState {
   initError: string | null;
   privacyLock: boolean;
   diagnostics: ChromeDiagnostics;
-  deviceStatus: "idle" | "downloading" | "ready" | "error";
+  deviceStatus: "idle" | "downloading" | "ready" | "unavailable" | "error";
   deviceProgress: number;
   deviceError: string | null;
   tab: Tab;
@@ -86,12 +95,19 @@ export async function mount(el: HTMLElement): Promise<void> {
   render();
 }
 
-function refreshDiag() {
-  state.diagnostics = probeChrome();
+async function refreshDiag() {
+  const diagnostics = probeChrome();
+  diagnostics.promptApiAvailability = await probeLanguageModelAvailability();
+  diagnostics.notes = [...diagnostics.notes, ...availabilityNotes(diagnostics.promptApiAvailability)];
+  state.diagnostics = diagnostics;
   render();
 }
 
 async function bootstrap() {
+  const diagnostics = probeChrome();
+  diagnostics.promptApiAvailability = await probeLanguageModelAvailability();
+  diagnostics.notes = [...diagnostics.notes, ...availabilityNotes(diagnostics.promptApiAvailability)];
+  state.diagnostics = diagnostics;
   try {
     state.library = await listInterviews();
   } catch (err) {
@@ -161,7 +177,7 @@ function renderBanners(live: boolean): string {
     bits.push(`<div class="banner banner-error" role="alert">${escapeHtml(state.initError)}</div>`);
   }
   if (state.error) {
-    bits.push(`<div class="banner banner-error" role="alert">${escapeHtml(state.error)}</div>`);
+    bits.push(`<div class="banner banner-error" data-error-banner="session" role="alert">${escapeHtml(state.error)}</div>`);
   }
   if (state.notice) {
     bits.push(`<div class="banner banner-info" role="status">${escapeHtml(state.notice)}</div>`);
@@ -232,9 +248,11 @@ function renderCapture(live: boolean): string {
       ? "On-device model ready"
       : state.deviceStatus === "downloading"
         ? `Downloading on-device model… ${pct}%`
-        : state.deviceStatus === "error"
-          ? `On-device init failed`
-          : "On-device model not initialized";
+        : state.deviceStatus === "unavailable"
+          ? "On-device model unavailable"
+          : state.deviceStatus === "error"
+            ? `On-device init failed`
+            : "On-device model not initialized";
 
   return `
     <section class="panel">
@@ -248,7 +266,7 @@ function renderCapture(live: boolean): string {
       ${state.deviceError ? `<div class="callout callout-bad">${escapeHtml(state.deviceError)}</div>` : ""}
       <div class="diag" role="group" aria-label="Chrome capability diagnostics">
         <div><dt>Chrome</dt><dd>${d.chromeVersion ?? "Not detected"} ${d.isDesktop ? "desktop" : "mobile"}</dd></div>
-        <div><dt>On-device capable</dt><dd>${d.supportsOnDevice ? "Yes (Chrome 139+ desktop)" : "No"}</dd></div>
+        <div><dt>On-device capable</dt><dd>${escapeHtml(onDeviceCapableLabel(d))}</dd></div>
         <div><dt>Prompt API</dt><dd>${d.promptApiAvailable ? d.promptApiName : "Not visible yet"}</dd></div>
         <div><dt>Network</dt><dd>${d.online ? "Online" : "Offline"}</dd></div>
       </div>
@@ -337,7 +355,7 @@ function renderReview(): string {
   return `
     <section class="panel">
       <h2>2. Review the redacted record</h2>
-      <p class="lede">Raw notes never leave this device. Inspect every redaction, fix anything the model missed, then explicitly approve a cloud briefing.</p>
+      <p class="lede" data-hygiene-copy="true">${escapeHtml(hygienePrivacyCopy(rec.hygieneMeta))}</p>
       ${rec.hygieneMeta ? `<div class="meta-line">${metaBadge(rec.hygieneMeta)}</div>` : ""}
       ${consentBox}
       <div class="row" style="margin:10px 0">
@@ -411,7 +429,10 @@ function renderBriefing(live: boolean): string {
   return `
     <section class="panel">
       <h2>3. Supervisor briefing (cloud, after approval)</h2>
-      <p class="lede">This step uses <code>PREFER_IN_CLOUD</code> with <code>${escapeHtml(state.flags.cloudModel)}</code> — a longer, multi-paragraph brief that genuinely benefits from the cloud model. Only the approved redacted record is sent.</p>
+      <p class="lede">This step uses <code>PREFER_IN_CLOUD</code> with the same default cloud model for a single briefing and for synthesis: <strong>Gemini 3.5 Flash-Lite</strong>. <code>gemini-3.8-flash</code> is optional via the selector or Remote Config. Only the approved redacted record is sent.</p>
+      <label class="field" style="max-width:24rem">Briefing model
+        <select id="briefing-model">${modelOptions(state.flags.cloudModel)}</select>
+      </label>
       ${!rec ? `<p>Open an approved interview first.</p>` : ""}
       ${rec?.hygiene ? `<div class="row">
         <button class="btn btn-primary" type="button" data-action="run-briefing" ${!live || canSendToCloud(rec).ok === false ? "disabled" : ""}>Generate supervisor briefing</button>
@@ -429,7 +450,10 @@ function renderBriefing(live: boolean): string {
     </section>
     <section class="panel">
       <h2>Cross-interview synthesis</h2>
-      <p class="lede">Choose two or more approved redacted interviews. This is a multi-item task that needs the cloud model (${escapeHtml(state.flags.synthesisModel)}), used via <code>PREFER_IN_CLOUD</code>.</p>
+      <p class="lede">Choose two or more approved redacted interviews. This is a multi-item task that uses <code>PREFER_IN_CLOUD</code>. The default model is the same Flash-Lite used for a single briefing; you can opt into <code>gemini-3.8-flash</code> if you want a heavier pass.</p>
+      <label class="field" style="max-width:24rem;margin-bottom:10px">Synthesis model
+        <select id="synthesis-model">${modelOptions(state.flags.synthesisModel)}</select>
+      </label>
       ${synthChoices || `<p class="lede">Approve at least two redacted interviews first.</p>`}
       <button class="btn btn-primary" type="button" data-action="run-synthesis" ${!live ? "disabled" : ""}>Synthesize approved interviews</button>
       ${
@@ -451,6 +475,33 @@ function renderBriefing(live: boolean): string {
 function listBlock(title: string, items: string[]): string {
   if (!items.length) return "";
   return `<h3 style="margin:12px 0 6px;font-size:0.9rem">${escapeHtml(title)}</h3><ul class="brief-list">${items.map((i) => `<li>${escapeHtml(i)}</li>`).join("")}</ul>`;
+}
+
+function modelOptions(selected: FreeCloudModel): string {
+  return FREE_CLOUD_MODELS.map((model) => {
+    const current = model === selected ? "selected" : "";
+    return `<option value="${model}" ${current}>${escapeHtml(cloudModelLabel(model))} (${model})</option>`;
+  }).join("");
+}
+
+function clearSessionError(event: "hygiene-start" | "privacy-lock-toggle" | "hygiene-success"): void {
+  state.error = clearedSessionError(event);
+  root?.querySelectorAll("[data-error-banner='session']").forEach((el) => el.remove());
+}
+
+function syncPrivacyLockUi(on: boolean): void {
+  const label = root.querySelector(".lock-toggle");
+  if (label) label.classList.toggle("off", !on);
+  const box = root.querySelector<HTMLInputElement>("[data-action='toggle-lock']");
+  if (box) box.checked = on;
+  const pills = root.querySelectorAll(".top-meta .pill");
+  pills.forEach((pill) => {
+    const text = pill.textContent ?? "";
+    if (text.includes("Privacy Lock")) {
+      pill.className = on ? "pill pill-lock" : "pill pill-ok";
+      pill.textContent = on ? "Privacy Lock on" : "Privacy Lock off";
+    }
+  });
 }
 
 function renderBenchmark(live: boolean): string {
@@ -585,10 +636,11 @@ function bind() {
     });
   });
 
-  delegate("toggle-lock", "change", () => {
-    const box = root.querySelector<HTMLInputElement>("[data-action='toggle-lock']");
-    state.privacyLock = Boolean(box?.checked);
-    render();
+  const lockBox = root.querySelector<HTMLInputElement>("[data-action='toggle-lock']");
+  lockBox?.addEventListener("input", () => {
+    state.privacyLock = Boolean(lockBox.checked);
+    clearSessionError("privacy-lock-toggle");
+    syncPrivacyLockUi(state.privacyLock);
   });
   delegate("init-device", "click", onInitDevice);
   delegate("run-hygiene", "click", onRunHygiene);
@@ -620,6 +672,18 @@ function bind() {
       if (id) state.selectedSynth[id] = box.checked;
     });
   });
+  const briefingModel = document.getElementById("briefing-model") as HTMLSelectElement | null;
+  briefingModel?.addEventListener("change", () => {
+    if (FREE_CLOUD_MODELS.includes(briefingModel.value as FreeCloudModel)) {
+      state.flags.cloudModel = briefingModel.value as FreeCloudModel;
+    }
+  });
+  const synthesisModel = document.getElementById("synthesis-model") as HTMLSelectElement | null;
+  synthesisModel?.addEventListener("change", () => {
+    if (FREE_CLOUD_MODELS.includes(synthesisModel.value as FreeCloudModel)) {
+      state.flags.synthesisModel = synthesisModel.value as FreeCloudModel;
+    }
+  });
 }
 
 function delegate(action: string, event: "click" | "change", handler: () => void | Promise<void>) {
@@ -639,6 +703,7 @@ async function onInitDevice() {
   state.deviceStatus = "downloading";
   state.deviceProgress = 0;
   state.deviceError = null;
+  state.notice = null;
   render();
   try {
     await state.runtime.initializeOnDevice((fraction) => {
@@ -646,13 +711,45 @@ async function onInitDevice() {
       const bar = root.querySelector<HTMLElement>(".progress > span");
       if (bar) bar.style.width = `${Math.round(fraction * 100)}%`;
     });
+    const availability = await probeLanguageModelAvailability();
+    state.diagnostics = {
+      ...probeChrome(),
+      promptApiAvailability: availability,
+    };
+    state.diagnostics.notes = [
+      ...state.diagnostics.notes,
+      ...availabilityNotes(availability),
+    ];
+    if (availability.status !== "available" || !state.runtime.onDeviceReady) {
+      state.deviceStatus = "unavailable";
+      state.deviceProgress = 0;
+      state.deviceError = ON_DEVICE_UNAVAILABLE_MESSAGE;
+      state.notice = null;
+      render();
+      return;
+    }
     state.deviceStatus = "ready";
     state.deviceProgress = 1;
     state.notice = "On-device model is ready. You can now go offline and still run hygiene.";
     render();
   } catch (err) {
-    state.deviceStatus = "error";
-    state.deviceError = err instanceof Error ? err.message : String(err);
+    const availability = await probeLanguageModelAvailability();
+    state.diagnostics = {
+      ...probeChrome(),
+      promptApiAvailability: availability,
+    };
+    state.diagnostics.notes = [
+      ...state.diagnostics.notes,
+      ...availabilityNotes(availability),
+    ];
+    const message = err instanceof Error ? err.message : String(err);
+    const unavailable =
+      availability.status === "unavailable" ||
+      availability.status === "missing" ||
+      message === ON_DEVICE_UNAVAILABLE_MESSAGE;
+    state.deviceStatus = unavailable ? "unavailable" : "error";
+    state.deviceError = unavailable ? ON_DEVICE_UNAVAILABLE_MESSAGE : message;
+    state.notice = null;
     render();
   }
 }
@@ -673,7 +770,7 @@ async function onSaveDraft() {
 
 async function onRunHygiene() {
   if (!state.runtime) throw new Error("Connect Firebase first to run Live Hybrid AI.");
-  state.error = null;
+  clearSessionError("hygiene-start");
   state.busy = "Running on-device hygiene…";
   render();
   const rec = createInterview({
@@ -696,6 +793,7 @@ async function onRunHygiene() {
   state.current = rec;
   state.library = await listInterviews();
   state.busy = null;
+  clearSessionError("hygiene-success");
   state.notice = `Hygiene finished · ${meta.source === "on_device" ? "on this device" : "in the cloud"} · ${meta.latencyMs} ms · ${meta.payloadBytesToCloud} B sent to the cloud.`;
   state.tab = "review";
   render();

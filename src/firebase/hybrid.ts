@@ -11,6 +11,11 @@ import {
 } from "firebase/ai";
 import type { FirebaseApp } from "firebase/app";
 import { DEFAULT_CLOUD_MODEL, type FreeCloudModel, type InferenceModeValue, type InferenceSourceValue } from "../types";
+import {
+  confirmOnDeviceAfterInit,
+  ON_DEVICE_UNAVAILABLE_MESSAGE,
+  probeLanguageModelAvailability,
+} from "../diagnostics/chrome";
 
 export { InferenceMode, InferenceSource, Schema };
 export type { InlineDataPart };
@@ -81,8 +86,12 @@ export function getHybridRuntime(app: FirebaseApp): HybridRuntime {
     },
     async initializeOnDevice(onProgress) {
       if (deviceReady) {
-        onProgress?.(1);
-        return;
+        const still = await probeLanguageModelAvailability();
+        if (still.status === "available") {
+          onProgress?.(1);
+          return;
+        }
+        deviceReady = false;
       }
       if (inflightInit) {
         await inflightInit;
@@ -92,10 +101,18 @@ export function getHybridRuntime(app: FirebaseApp): HybridRuntime {
         const model = getGenerativeModel(ai, {
           mode: InferenceMode.PREFER_ON_DEVICE,
         });
-        await model.initializeDeviceModel((fraction) => {
-          onProgress?.(fraction);
+        const confirmed = await confirmOnDeviceAfterInit({
+          probe: () => probeLanguageModelAvailability(),
+          initialize: (cb) =>
+            model.initializeDeviceModel((fraction) => {
+              cb?.(fraction);
+            }),
+          onProgress,
         });
-        deviceReady = true;
+        deviceReady = confirmed.ready;
+        if (!confirmed.ready) {
+          throw new Error(ON_DEVICE_UNAVAILABLE_MESSAGE);
+        }
         onProgress?.(1);
       })();
       try {

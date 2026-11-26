@@ -23,7 +23,7 @@ FieldKeep is designed for that reality: do the privacy-critical work **on the de
 1. **Capture** — type or paste notes, or attach a JPEG/PNG photo of a paper form. Or load one of five labelled synthetic Nigerian field-health interviews (English, Pidgin, Yoruba, Hausa).
 2. **On-device hygiene** — structured JSON extraction via Firebase AI Logic: consent check (`pass` / `missing` / `ambiguous`), PII redaction with tokens like `[PERSON_1]`, and contradiction flags. **Privacy Lock** forces `ONLY_ON_DEVICE` so raw notes cannot fall back to the cloud.
 3. **Human review gate** — side-by-side raw vs redacted notes (raw stays in IndexedDB). Nothing goes to the cloud until the worker ticks **Approve redacted record for cloud briefing**.
-4. **Cloud supervisor briefing** — `PREFER_IN_CLOUD` with `gemini-3.5-flash-lite` (optional `gemini-3.8-flash` for cross-interview synthesis). Only the approved, leak-checked redacted payload is sent.
+4. **Cloud supervisor briefing** — `PREFER_IN_CLOUD` with `gemini-3.5-flash-lite` by default for both a single briefing and cross-interview synthesis. `gemini-3.8-flash` (and `gemini-4-hydrogen`) remain allow-listed and can be chosen in the UI or via Remote Config. Only the approved, leak-checked redacted payload is sent.
 5. **Visible `inferenceSource`** on every AI result: “On this device · Gemini Nano” or “In the cloud · Gemini 3.5 Flash-Lite”, plus latency and **payload bytes sent to the cloud** (`0 B` when on-device).
 6. **Seeded benchmark** — FieldKeep vs a naive regex/keyword baseline on the five synthetic interviews (PII recall, consent-gap detection, contradiction catching). The baseline always runs. The AI column is filled only when the SDK actually ran — never with a mock.
 

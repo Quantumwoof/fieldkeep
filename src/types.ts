@@ -183,4 +183,4 @@ export const FREE_CLOUD_MODELS = [
 export type FreeCloudModel = (typeof FREE_CLOUD_MODELS)[number];
 
 export const DEFAULT_CLOUD_MODEL: FreeCloudModel = "gemini-3.5-flash-lite";
-export const DEFAULT_SYNTHESIS_MODEL: FreeCloudModel = "gemini-3.8-flash";
+export const DEFAULT_SYNTHESIS_MODEL: FreeCloudModel = "gemini-3.5-flash-lite";

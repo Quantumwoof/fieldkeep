@@ -2,7 +2,7 @@
   "name": "fieldkeep",
   "version": "1.0.0",
   "private": true,
-  "description": "FieldKeep \u2014 Raw interviews stay on the device. Clean briefings leave only when you say so.",
+  "description": "FieldKeep \u2014 Paper-to-handover hybrid AI for primary health clinics and outreach teams. Paper registers stay on the device. Clean shift handovers leave only when you say so.",
   "type": "module",
   "license": "Apache-2.0",
   "author": "Joshua Jubelo",

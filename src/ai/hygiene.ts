@@ -1,5 +1,5 @@
 import type { HygieneResult, InferenceMeta, InterviewRecord } from "../types";
-import { planHygieneCall, type GenerateSuccess, type HybridRuntime, type InlineDataPart, type PromptPart } from "../firebase/hybrid";
+import { payloadBytesFromParts, planHygieneCall, type GenerateSuccess, type HybridRuntime, type InlineDataPart, type PromptPart } from "../firebase/hybrid";
 import { hygieneSchema } from "./schema";
 import { HYGIENE_SYSTEM, hygienePrompt } from "./prompts";
 import { parseHygieneResult } from "./parse";
@@ -30,9 +30,22 @@ export function metaFromSuccess(success: GenerateSuccess, extra?: Partial<Infere
   };
 }
 
+/** Honest pre-flight byte count for the capture UI warning (prompt + optional photo). */
+export function estimateHygienePayloadBytes(
+  record: Pick<InterviewRecord, "rawNotes" | "image">,
+  strictness: "standard" | "strict",
+): number {
+  const hasImage = Boolean(record.image);
+  const parts: PromptPart[] = [hygienePrompt(record.rawNotes, hasImage, strictness)];
+  if (record.image) parts.push(imageToPart(record.image));
+  return payloadBytesFromParts(parts);
+}
+
 /**
  * Runs structured hygiene. When Privacy Lock is on, uses ONLY_ON_DEVICE and
- * never retries in the cloud. Images are never attached to a cloud request.
+ * never retries in the cloud — paper photos stay on the device. When the lock
+ * is off, PREFER_ON_DEVICE attaches the photo so a cloud fallback can run
+ * multimodal extraction; the caller must show the exact payload byte count.
  */
 export async function runHygiene(
   record: Pick<InterviewRecord, "rawNotes" | "image">,

@@ -156,10 +156,7 @@ export function getHybridRuntime(app: FirebaseApp): HybridRuntime {
       const latencyMs = Math.round(performance.now() - started);
       const text = result.response.text();
       const source = sourceFromSdk(result.response.inferenceSource);
-      const textPayload = request.parts
-        .map((part) => (typeof part === "string" ? part : ""))
-        .join("\n");
-      const payloadBytesToCloud = source === "in_cloud" ? utf8Bytes(textPayload) : 0;
+      const payloadBytesToCloud = source === "in_cloud" ? payloadBytesFromParts(request.parts) : 0;
       const modelLabel =
         source === "on_device" ? "Gemini Nano" : cloudModelLabel(cloudModel);
       return {
@@ -185,8 +182,27 @@ export function cloudModelLabel(model: string): string {
 }
 
 /**
- * Pure routing rules (unit-tested). Raw notes and images must never ride a
- * cloud fallback when Privacy Lock is on. Images never go to the cloud.
+ * Bytes that will travel with a generateContent request: UTF-8 of every text
+ * part plus the base64 body of every inline image (what the SDK puts on the wire).
+ */
+export function payloadBytesFromParts(parts: PromptPart[]): number {
+  let total = 0;
+  for (const part of parts) {
+    if (typeof part === "string") {
+      total += utf8Bytes(part);
+    } else {
+      total += utf8Bytes(part.inlineData?.data ?? "");
+    }
+  }
+  return total;
+}
+
+/**
+ * Pure routing rules (unit-tested).
+ * Privacy Lock on: ONLY_ON_DEVICE — raw notes and paper photos never leave the device.
+ * Privacy Lock off: PREFER_ON_DEVICE, and a paper photo is attached so a cloud
+ * fallback to Gemini 3.5 Flash-Lite can run multimodal hygiene (the UI must
+ * warn and show the exact payload byte count).
  */
 export function planHygieneCall(opts: {
   privacyLock: boolean;
@@ -196,22 +212,28 @@ export function planHygieneCall(opts: {
   mode: InferenceModeValue;
   attachImage: boolean;
   ifOnDeviceFails: "throw" | "retry-text-prefer-on-device";
+  imageMayGoToCloud: boolean;
 } {
   if (opts.privacyLock) {
-    return { mode: "only_on_device", attachImage: opts.hasImage, ifOnDeviceFails: "throw" };
-  }
-  if (opts.hasImage) {
-    // Try on-device with the image first. If that fails, the caller retries
-    // text-only with PREFER_ON_DEVICE (never attaching the image to cloud).
     return {
       mode: "only_on_device",
+      attachImage: opts.hasImage,
+      ifOnDeviceFails: "throw",
+      imageMayGoToCloud: false,
+    };
+  }
+  if (opts.hasImage) {
+    return {
+      mode: "prefer_on_device",
       attachImage: true,
-      ifOnDeviceFails: "retry-text-prefer-on-device",
+      ifOnDeviceFails: "throw",
+      imageMayGoToCloud: true,
     };
   }
   return {
     mode: "prefer_on_device",
     attachImage: false,
     ifOnDeviceFails: "throw",
+    imageMayGoToCloud: false,
   };
 }

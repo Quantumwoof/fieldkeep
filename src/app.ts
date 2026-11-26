@@ -1,4 +1,5 @@
 import { SYNTHETIC_DISCLAIMER, SYNTHETIC_FIXTURES } from "./data/fixtures";
+import { PAPER_SAMPLES } from "./data/paper-samples";
 import {
   availabilityNotes,
   onDeviceCapableLabel,
@@ -11,7 +12,7 @@ import { getFirebaseApp, readFirebaseSettings, type FieldKeepFirebaseSettings } 
 import { initAppCheck } from "./firebase/app-check";
 import { DEFAULT_REMOTE_FLAGS, loadRemoteFlags, type RemoteFlags } from "./firebase/remote-config";
 import { getHybridRuntime, type HybridRuntime } from "./firebase/hybrid";
-import { runHygiene } from "./ai/hygiene";
+import { estimateHygienePayloadBytes, runHygiene } from "./ai/hygiene";
 import { runFollowups } from "./ai/followups";
 import { runBriefing, runSynthesis } from "./ai/briefing";
 import { applyBaselineRedaction } from "./privacy/baseline";
@@ -25,7 +26,15 @@ import {
   saveInterview,
 } from "./storage/interviews";
 import type { BenchmarkRow, InterviewRecord, StoredImage } from "./types";
-import { clearedSessionError, escapeHtml, formatWhen, hygienePrivacyCopy, metaBadge } from "./ui/format";
+import {
+  clearedSessionError,
+  escapeHtml,
+  formatWhen,
+  hygienePrivacyCopy,
+  hygieneRunButtonLabel,
+  metaBadge,
+  photoPrivacyNotice,
+} from "./ui/format";
 import { cloudModelLabel } from "./firebase/hybrid";
 import { FREE_CLOUD_MODELS, type FreeCloudModel } from "./types";
 
@@ -45,6 +54,7 @@ interface AppState {
   captureTitle: string;
   captureNotes: string;
   captureFixtureId?: string;
+  capturePaperSampleId?: string;
   captureImage?: StoredImage;
   current: InterviewRecord | null;
   library: InterviewRecord[];
@@ -153,7 +163,7 @@ function renderTopbar(live: boolean): string {
       <img class="brand-mark" src="/favicon.svg" alt="" width="36" height="36" />
       <div>
         <h1>FieldKeep</h1>
-        <p>Raw interviews stay on the device. Clean briefings leave only when you say so.</p>
+        <p>Paper-to-handover hybrid AI for primary health clinics &amp; outreach teams. Paper registers stay on the device. Clean shift handovers leave only when you say so.</p>
       </div>
     </div>
     <div class="top-meta">
@@ -169,7 +179,7 @@ function renderBanners(live: boolean): string {
   if (!live) {
     bits.push(`<div class="banner banner-connect" role="status">
       <div><strong>Connect a Firebase Spark project to run Live Hybrid AI.</strong>
-      Until then you can load synthetic interviews, use the library, and run the seeded <em>Synthetic Benchmark Baseline</em>.
+      Until then you can load synthetic paper forms and shift notes, use the library, and run the seeded <em>Synthetic Benchmark Baseline</em>.
       Copy <code>.env.example</code> to <code>.env.local</code> with your web config. ${state.settings.missing.length ? `Missing: ${escapeHtml(state.settings.missing.join(", "))}.` : ""}</div>
     </div>`);
   }
@@ -242,6 +252,18 @@ function renderCapture(live: boolean): string {
     </button>`;
   }).join("");
 
+  const papers = PAPER_SAMPLES.map((s) => {
+    const pressed = state.capturePaperSampleId === s.id;
+    return `<button type="button" class="fixture paper-sample" data-paper-sample="${s.id}" aria-pressed="${pressed}">
+      <img src="${escapeHtml(s.src)}" alt="" width="220" height="294" />
+      <span>
+        <strong>${escapeHtml(s.title)}</strong>
+        <div class="meta">${escapeHtml(s.formType)} · ${escapeHtml(s.locationLabel)}</div>
+        <p class="syn">${escapeHtml(s.synopsis)}</p>
+      </span>
+    </button>`;
+  }).join("");
+
   const pct = Math.round(state.deviceProgress * 100);
   const deviceLabel =
     state.deviceStatus === "ready"
@@ -253,6 +275,18 @@ function renderCapture(live: boolean): string {
           : state.deviceStatus === "error"
             ? `On-device init failed`
             : "On-device model not initialized";
+
+  const estimatedBytes = state.captureImage
+    ? estimateHygienePayloadBytes(
+        { rawNotes: state.captureNotes, image: state.captureImage },
+        state.flags.redactionStrictness,
+      )
+    : 0;
+  const photoNotice = state.captureImage
+    ? `<div class="callout ${state.privacyLock ? "callout-warn" : "callout-bad"}" data-photo-privacy-notice>${escapeHtml(
+        photoPrivacyNotice({ privacyLock: state.privacyLock, estimatedBytes }),
+      )}</div>`
+    : "";
 
   return `
     <section class="panel">
@@ -274,34 +308,45 @@ function renderCapture(live: boolean): string {
     </section>
 
     <section class="panel">
-      <h2>1. Capture field notes</h2>
-      <p class="lede">Type or paste notes, snap a JPEG/PNG of a paper form, or load a labelled synthetic interview. All raw notes stay in this browser until you later approve a redacted briefing.</p>
+      <h2>1. Capture a paper handover</h2>
+      <p class="lede">Photograph a shift register or referral slip, type free-text or Pidgin shift notes, or load a synthetic sample. Paper photos and raw notes stay in this browser until you approve a redacted handover briefing.</p>
       <label class="lock-toggle ${state.privacyLock ? "" : "off"}">
         <input type="checkbox" data-action="toggle-lock" ${state.privacyLock ? "checked" : ""} />
-        <span><strong>Privacy Lock</strong> — when on, hygiene runs as <code>ONLY_ON_DEVICE</code>. Raw notes cannot fall back to the cloud, even if Nano is missing.</span>
+        <span><strong>Privacy Lock</strong> — when on, hygiene runs as <code>ONLY_ON_DEVICE</code>. Raw notes and paper photos cannot fall back to the cloud, even if Nano is missing.</span>
       </label>
       <div class="grid-2" style="margin-top:16px">
         <div>
           <label class="field">Title
-            <input type="text" id="capture-title" value="${escapeHtml(state.captureTitle)}" placeholder="e.g. Household visit, ward 4" />
+            <input type="text" id="capture-title" value="${escapeHtml(state.captureTitle)}" placeholder="e.g. Night-shift handover, Ward 2" />
           </label>
-          <label class="field" style="margin-top:10px">Interview notes
-            <textarea id="capture-notes" placeholder="Paste field notes here. ${SYNTHETIC_DISCLAIMER}">${escapeHtml(state.captureNotes)}</textarea>
+          <label class="field" style="margin-top:10px">Shift notes or handover context
+            <textarea id="capture-notes" placeholder="Paste shift notes here, or load a sample paper form. ${SYNTHETIC_DISCLAIMER}">${escapeHtml(state.captureNotes)}</textarea>
           </label>
           <label class="field" style="margin-top:10px">Paper form photo (JPEG or PNG only)
             <input type="file" id="capture-image" accept="image/jpeg,image/png" />
           </label>
-          ${state.captureImage ? `<img class="thumb" alt="Uploaded form preview" src="${escapeHtml(state.captureImage.dataUrl)}" />` : ""}
+          ${
+            state.captureImage
+              ? `<figure class="form-preview">
+            <img class="thumb thumb-form" alt="Paper form preview" src="${escapeHtml(state.captureImage.dataUrl)}" />
+            <figcaption>Preview of the paper form that will be sent to hygiene. JPEG/PNG only.</figcaption>
+          </figure>`
+              : ""
+          }
+          ${photoNotice}
           <div class="row" style="margin-top:12px">
-            <button class="btn btn-primary" type="button" data-action="run-hygiene" ${!live ? "disabled" : ""}>Run on-device hygiene</button>
+            <button class="btn btn-primary" type="button" data-action="run-hygiene" ${!live ? "disabled" : ""}>${hygieneRunButtonLabel(state.privacyLock)}</button>
             <button class="btn" type="button" data-action="save-draft">Save draft on this device</button>
             <button class="btn btn-quiet" type="button" data-action="clear-capture">Clear</button>
           </div>
-          ${!live ? `<p class="footer-note">Live hygiene needs Firebase. You can still load a synthetic interview and inspect it, or open the benchmark tab.</p>` : ""}
+          ${!live ? `<p class="footer-note">Live hygiene needs Firebase. You can still load a synthetic paper form or shift notes and inspect them, or open the benchmark tab.</p>` : ""}
         </div>
         <div>
-          <h3 style="margin:0 0 8px;font-size:0.95rem">Synthetic interviews</h3>
-          <p class="lede">Five seeded Nigerian field-health scenarios. Every file starts with a synthetic-data banner.</p>
+          <h3 style="margin:0 0 8px;font-size:0.95rem">Sample paper forms</h3>
+          <p class="lede">One click loads a synthetic night-shift register or referral slip photo. Every form is marked <em>SYNTHETIC DEMO FORM — FICTITIOUS DATA</em>.</p>
+          <div class="fixtures paper-samples">${papers}</div>
+          <h3 style="margin:16px 0 8px;font-size:0.95rem">Synthetic shift notes</h3>
+          <p class="lede">Five seeded Nigerian free-text / Pidgin / Yoruba / Hausa handover notes. Every file starts with a synthetic-data banner.</p>
           <div class="fixtures">${fixtures}</div>
         </div>
       </div>
@@ -312,7 +357,7 @@ function renderCapture(live: boolean): string {
 function renderReview(): string {
   const rec = state.current;
   if (!rec) {
-    return `<section class="panel"><h2>2. Human review gate</h2><p class="lede">Run hygiene on a capture first, or open a saved interview from the left.</p></section>`;
+    return `<section class="panel"><h2>2. Human review gate</h2><p class="lede">Run hygiene on a capture first, or open a saved handover from the left.</p></section>`;
   }
   const redacted = rec.editedRedactedNotes ?? rec.hygiene?.redactedNotes ?? "";
   const raw = rec.rawNotes;
@@ -502,6 +547,18 @@ function syncPrivacyLockUi(on: boolean): void {
       pill.textContent = on ? "Privacy Lock on" : "Privacy Lock off";
     }
   });
+  const runBtn = root.querySelector<HTMLButtonElement>("[data-action='run-hygiene']");
+  if (runBtn) runBtn.textContent = hygieneRunButtonLabel(on);
+  const photoNotice = root.querySelector<HTMLElement>("[data-photo-privacy-notice]");
+  if (photoNotice && state.captureImage) {
+    const estimatedBytes = estimateHygienePayloadBytes(
+      { rawNotes: state.captureNotes, image: state.captureImage },
+      state.flags.redactionStrictness,
+    );
+    photoNotice.className = `callout ${on ? "callout-warn" : "callout-bad"}`;
+    photoNotice.setAttribute("data-photo-privacy-notice", "");
+    photoNotice.textContent = photoPrivacyNotice({ privacyLock: on, estimatedBytes });
+  }
 }
 
 function renderBenchmark(live: boolean): string {
@@ -539,8 +596,9 @@ function renderBenchmark(live: boolean): string {
     : "";
 
   return `<section class="panel">
-    <h2>Seeded benchmark</h2>
-    <p class="lede">A reproducible comparison of FieldKeep’s structured AI hygiene against a naive regex/keyword baseline, on the five synthetic interviews. The baseline column is deterministic and always available. The Live Hybrid AI column is filled only when Firebase is connected and the model actually ran — never with a mock.</p>
+    <h2>About &amp; seeded benchmark</h2>
+    <p class="lede">FieldKeep is <strong>paper-to-handover hybrid AI</strong> for primary health clinics and outreach teams. It is not a replacement for ODK, Kobo or other CAPI apps. Those tools already work offline and can flag inconsistent numeric or checkbox answers on a structured form. FieldKeep is for the unstructured layer those tools do not cover: paper shift registers, referral slips, and free-text or Pidgin handover notes, where patient names and phone numbers sit next to clinical findings and fixed skip-logic cannot redact an identity or summarize a shift change.</p>
+    <p class="lede">The table below compares FieldKeep’s structured AI hygiene with a naive regex/keyword baseline on the five synthetic text handovers. The baseline column is deterministic and always available. The Live Hybrid AI column is filled only when Firebase is connected and the model actually ran — never with a mock. The two sample paper forms in Capture are also synthetic; they are meant for a live multimodal demo, not this text baseline.</p>
     <div class="row">
       <button class="btn" type="button" data-action="run-baseline">Run Synthetic Benchmark Baseline</button>
       <button class="btn btn-primary" type="button" data-action="run-ai-benchmark" ${!live ? "disabled" : ""}>Run Live Hybrid AI benchmark</button>
@@ -548,7 +606,7 @@ function renderBenchmark(live: boolean): string {
     ${state.benchmarkRunning ? `<p class="lede">Running…</p>` : ""}
     ${table}
     <div class="footer-note">
-      <strong>Honest limits.</strong> On-device inference on the web requires Chrome desktop 139 or higher with the Prompt API / Gemma 4 flags enabled. Phones and other browsers fall back to the cloud only when Privacy Lock is off. All demo interviews are synthetic. The regex baseline is intentionally naive — it usually catches phone numbers and a few cued names, and it is weak on contradiction detection. A result is not reported as AI unless the Firebase AI Logic SDK returned it, including a real <code>inferenceSource</code>.
+      <strong>Honest limits.</strong> On-device inference on the web requires Chrome desktop 139 or higher with the Prompt API / Gemma 4 flags enabled. Phones and other browsers can fall back to the cloud for text — and, if Privacy Lock is off, for a paper photo — only when the lock is off. If Privacy Lock is on, a missing Nano model fails closed and nothing is sent. All demo registers, slips and notes are synthetic. The regex baseline is intentionally naive — it usually catches phone numbers and a few cued names, and it is weak on contradiction detection. A result is not reported as AI unless the Firebase AI Logic SDK returned it, including a real <code>inferenceSource</code>.
     </div>
   </section>`;
 }
@@ -574,6 +632,9 @@ function bind() {
           state.captureTitle = rec.title;
           state.captureNotes = rec.rawNotes;
           state.captureFixtureId = rec.fixtureId;
+          state.capturePaperSampleId = PAPER_SAMPLES.some((s) => s.id === rec.fixtureId)
+            ? rec.fixtureId
+            : undefined;
           state.captureImage = rec.image;
         }
         render();
@@ -585,11 +646,23 @@ function bind() {
       const fixture = SYNTHETIC_FIXTURES.find((f) => f.id === btn.dataset.fixture);
       if (!fixture) return;
       state.captureFixtureId = fixture.id;
+      state.capturePaperSampleId = undefined;
       state.captureTitle = fixture.title;
       state.captureNotes = fixture.notes;
+      state.captureImage = undefined;
       render();
       const ta = document.getElementById("capture-notes") as HTMLTextAreaElement | null;
       ta?.focus();
+    });
+  });
+  root.querySelectorAll<HTMLButtonElement>("[data-paper-sample]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const sample = PAPER_SAMPLES.find((s) => s.id === btn.dataset.paperSample);
+      if (!sample) return;
+      void loadPaperSample(sample).catch((err) => {
+        state.error = err instanceof Error ? err.message : String(err);
+        render();
+      });
     });
   });
   root.querySelectorAll<HTMLButtonElement>("[data-view]").forEach((btn) => {
@@ -617,11 +690,12 @@ function bind() {
     const chosen = file.files?.[0];
     if (!chosen) return;
     if (chosen.type !== "image/jpeg" && chosen.type !== "image/png") {
-      state.error = "Only JPEG or PNG images can be sent to on-device Gemini Nano.";
+      state.error = "Only JPEG or PNG images can be used for paper-form hygiene.";
       render();
       return;
     }
-    const dataUrl = await readFileAsDataUrl(chosen);
+    const dataUrl = await readBlobAsDataUrl(chosen);
+    state.capturePaperSampleId = undefined;
     state.captureImage = { mimeType: chosen.type, dataUrl };
     render();
   });
@@ -649,6 +723,7 @@ function bind() {
     state.captureTitle = "";
     state.captureNotes = "";
     state.captureFixtureId = undefined;
+    state.capturePaperSampleId = undefined;
     state.captureImage = undefined;
     render();
   });
@@ -756,7 +831,7 @@ async function onInitDevice() {
 
 async function onSaveDraft() {
   const rec = createInterview({
-    title: state.captureTitle || "Untitled interview",
+    title: state.captureTitle || "Untitled handover",
     rawNotes: state.captureNotes,
     fixtureId: state.captureFixtureId,
     image: state.captureImage,
@@ -764,17 +839,17 @@ async function onSaveDraft() {
   await saveInterview(rec);
   state.current = rec;
   state.library = await listInterviews();
-  state.notice = "Draft saved in this browser (IndexedDB). Raw notes did not leave the device.";
+  state.notice = "Draft saved in this browser (IndexedDB). Raw notes and paper photos did not leave the device.";
   render();
 }
 
 async function onRunHygiene() {
   if (!state.runtime) throw new Error("Connect Firebase first to run Live Hybrid AI.");
   clearSessionError("hygiene-start");
-  state.busy = "Running on-device hygiene…";
+  state.busy = state.privacyLock ? "Running on-device hygiene…" : "Running hygiene (cloud fallback allowed)…";
   render();
   const rec = createInterview({
-    title: state.captureTitle || "Untitled interview",
+    title: state.captureTitle || "Untitled handover",
     rawNotes: state.captureNotes,
     fixtureId: state.captureFixtureId,
     image: state.captureImage,
@@ -942,11 +1017,26 @@ async function runBenchmark(withAi: boolean) {
   render();
 }
 
-function readFileAsDataUrl(file: File): Promise<string> {
+function readBlobAsDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
     reader.onerror = () => reject(reader.error ?? new Error("Could not read the image"));
-    reader.readAsDataURL(file);
+    reader.readAsDataURL(blob);
   });
+}
+
+async function loadPaperSample(sample: (typeof PAPER_SAMPLES)[number]): Promise<void> {
+  const res = await fetch(sample.src);
+  if (!res.ok) {
+    throw new Error(`Could not load the sample form ${sample.filename}.`);
+  }
+  const blob = await res.blob();
+  const dataUrl = await readBlobAsDataUrl(blob);
+  state.capturePaperSampleId = sample.id;
+  state.captureFixtureId = sample.id;
+  state.captureTitle = sample.title;
+  state.captureNotes = sample.notes;
+  state.captureImage = { mimeType: "image/jpeg", dataUrl };
+  render();
 }

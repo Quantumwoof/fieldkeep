@@ -56,7 +56,7 @@ export interface InferenceMeta {
   /** UTF-8 bytes of text actually sent to a cloud model. 0 when inference ran on-device. */
   payloadBytesToCloud: number;
   modelLabel: string;
-  /** True when an image was dropped because on-device failed and lock was off. */
+  /** True when an older text-only fallback dropped the image (legacy records). Unlocked photos now travel with PREFER_ON_DEVICE. */
   textOnlyFallback?: boolean;
 }
 

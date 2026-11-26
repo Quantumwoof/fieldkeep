@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { clearedSessionError, hygienePrivacyCopy } from "../src/ui/format";
+import {
+  clearedSessionError,
+  hygienePrivacyCopy,
+  hygieneRunButtonLabel,
+  photoPrivacyNotice,
+} from "../src/ui/format";
 import type { InferenceMeta } from "../src/types";
 
 function meta(partial: Partial<InferenceMeta> & Pick<InferenceMeta, "source">): InferenceMeta {
@@ -15,7 +20,7 @@ function meta(partial: Partial<InferenceMeta> & Pick<InferenceMeta, "source">): 
 describe("honest hygiene privacy copy", () => {
   it("says raw notes stayed on this device when inferenceSource is on_device", () => {
     expect(hygienePrivacyCopy(meta({ source: "on_device", payloadBytesToCloud: 0 }))).toBe(
-      "Raw notes stayed on this device (0 B sent to cloud).",
+      "Raw notes and paper photos stayed on this device (0 B sent to cloud).",
     );
   });
 
@@ -30,7 +35,7 @@ describe("honest hygiene privacy copy", () => {
         }),
       ),
     ).toBe(
-      "Privacy Lock was off — hygiene ran in the cloud (1.8 KB sent). Redacted record still requires your approval before briefing.",
+      "Privacy Lock was off — hygiene ran in the cloud (1.8 KB sent). Redacted handover still requires your approval before briefing.",
     );
   });
 
@@ -38,6 +43,28 @@ describe("honest hygiene privacy copy", () => {
     expect(hygienePrivacyCopy(meta({ source: "in_cloud", payloadBytesToCloud: 99 }))).toContain(
       "(99 B sent)",
     );
+  });
+});
+
+describe("hygiene run button and photo notice", () => {
+  it("uses the locked and unlocked button labels exactly", () => {
+    expect(hygieneRunButtonLabel(true)).toBe("Run on-device hygiene (0 B cloud)");
+    expect(hygieneRunButtonLabel(false)).toBe("Run hygiene (cloud fallback allowed)");
+  });
+
+  it("explains that a locked photo stays on the device", () => {
+    const text = photoPrivacyNotice({ privacyLock: true, estimatedBytes: 20480 });
+    expect(text).toContain("ONLY_ON_DEVICE");
+    expect(text).toContain("never sent to the cloud");
+    expect(text).not.toContain("estimated");
+  });
+
+  it("warns that an unlocked photo may go to Gemini 3.5 Flash-Lite with an estimated size", () => {
+    const text = photoPrivacyNotice({ privacyLock: false, estimatedBytes: 20480 });
+    expect(text).toContain("Gemini 3.5 Flash-Lite");
+    expect(text).toContain("20.0 KB");
+    expect(text).toContain("exact byte count");
+    expect(text).toContain("Do not use a real patient form");
   });
 });
 

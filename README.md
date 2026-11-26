@@ -1,41 +1,47 @@
 # FieldKeep
 
-**Raw interviews stay on the device. Clean briefings leave only when you say so.**
+**Paper-to-handover hybrid AI for primary health clinics and outreach teams.**
+
+**Paper registers stay on the device. Clean shift handovers leave only when you say so.**
 
 - **Code:** https://github.com/Quantumwoof/fieldkeep
 - **Live demo:** https://fieldkeep.vercel.app
 
-FieldKeep is a privacy-first web app for community health workers, enumerators, and field researchers who take sensitive interview notes in places where the network drops — and where a name or phone number should never leave the laptop by accident.
+FieldKeep helps nurses and outreach teams turn messy **paper clinic artefacts** — night-shift registers, referral slips, handwritten notebooks, and free-text or Pidgin handover notes — into a redacted shift handover. Patient names and phone numbers often sit right next to sensitive health notes on those pages. Hygiene runs on-device with Gemini Nano when it is available; a human still has to approve any redacted record before a cloud briefing is sent.
 
-It was built for [#BuildHybridAI 2026](https://firebasehybridaihackathon.devpost.com/) using **Firebase AI Logic hybrid inference**: Gemini Nano 4 on-device when it is available, and Gemini 3.5 Flash-Lite in the cloud only after a human approves a *redacted* record.
+It was built for [#BuildHybridAI 2026](https://firebasehybridaihackathon.devpost.com/) using **Firebase AI Logic hybrid inference**: Gemini Nano 4 on-device when it is available, and Gemini 3.5 Flash-Lite in the cloud only after a human approves a *redacted* record (or, if Privacy Lock is deliberately turned off, for a warned demo fallback).
 
-> All bundled interviews are **synthetic**. They are not real people, facilities, or medical records.
+> All bundled shift notes and paper forms are **synthetic**. They are not real people, facilities, or medical records. Sample forms are marked *SYNTHETIC DEMO FORM — FICTITIOUS DATA*.
 
-## Why this exists
+## Why this exists (and why it is not another ODK form)
 
-Electronic field data collection in Nigeria often stalls on connectivity, and consent is easy to skip when a worker is rushing.
+**ODK, Kobo, and other CAPI apps already do structured survey work well.** They work offline, they enforce skip-logic, and they can flag inconsistent numeric or checkbox answers. Pitching FieldKeep as “offline survey consistency” would be the wrong product: that problem is largely solved.
+
+What those tools do **not** cover is the unstructured paper that still circulates at shift change in many primary health clinics and outreach posts: a ward register, a referral slip, a notebook page where a patient’s name and phone number sit in the same line as a clinical finding. Fixed skip-logic cannot redact that identity or write the morning handover.
+
+The connectivity evidence still matters, because those paper artefacts are often what staff fall back to when a form cannot be uploaded:
 
 - In a Niger Delta household survey using ODK on Android, some interviews ran as long as **seven hours** because collectors were waiting on a data connection to finish and upload forms ([Maduka et al., JMIR 2018](https://pmc.ncbi.nlm.nih.gov/articles/PMC5786425/)).
 - In an Enugu immunization-data pilot, only **49 of 60 primary health centres (81.7%)** managed to transmit records electronically ([Niger J Clin Pract, 2023](https://doi.org/10.4103/njcp.njcp_555_22)).
 - A 2023 digital-health data-collection study in Nigeria likewise reported that timely upload to a central server failed because of poor network service ([Akeju et al., 2023](https://pmc.ncbi.nlm.nih.gov/articles/PMC10729616/)).
 
-FieldKeep is designed for that reality: do the privacy-critical work **on the device, offline**, and only send a cleaned briefing to the cloud when the worker explicitly says so.
+FieldKeep is designed for that leftover paper layer: do the privacy-critical transcription and redaction **on the device, offline**, and only send a cleaned shift handover to the cloud when the worker explicitly says so.
 
 ## What it does
 
-1. **Capture** — type or paste notes, or attach a JPEG/PNG photo of a paper form. Or load one of five labelled synthetic Nigerian field-health interviews (English, Pidgin, Yoruba, Hausa).
-2. **On-device hygiene** — structured JSON extraction via Firebase AI Logic: consent check (`pass` / `missing` / `ambiguous`), PII redaction with tokens like `[PERSON_1]`, and contradiction flags. **Privacy Lock** forces `ONLY_ON_DEVICE` so raw notes cannot fall back to the cloud.
-3. **Human review gate** — side-by-side raw vs redacted notes (raw stays in IndexedDB). Nothing goes to the cloud until the worker ticks **Approve redacted record for cloud briefing**.
-4. **Cloud supervisor briefing** — `PREFER_IN_CLOUD` with `gemini-3.5-flash-lite` by default for both a single briefing and cross-interview synthesis. `gemini-3.8-flash` (and `gemini-4-hydrogen`) remain allow-listed and can be chosen in the UI or via Remote Config. Only the approved, leak-checked redacted payload is sent.
-5. **Visible `inferenceSource`** on every AI result: “On this device · Gemini Nano” or “In the cloud · Gemini 3.5 Flash-Lite”, plus latency and **payload bytes sent to the cloud** (`0 B` when on-device).
-6. **Seeded benchmark** — FieldKeep vs a naive regex/keyword baseline on the five synthetic interviews (PII recall, consent-gap detection, contradiction catching). The baseline always runs. The AI column is filled only when the SDK actually ran — never with a mock.
+1. **Capture a paper handover** — photograph a shift register or referral slip (JPEG/PNG), type free-text or Pidgin shift notes, or load a synthetic sample with one click. Two sample paper photos ship in the app: a night-shift register from PHC Eha-Alumona, Enugu (`/samples/shift-register-enugu.jpg`) and an urgent referral slip from PHC Felele, Lokoja (`/samples/referral-slip-lokoja.jpg`). Five labelled synthetic narrative notes (English, Pidgin, Yoruba, Hausa) are also included.
+2. **Hygiene** — structured JSON extraction via Firebase AI Logic, including multimodal transcription of a paper form (`generateContent([prompt, inlineData])`): consent check (`pass` / `missing` / `ambiguous`), PII redaction with tokens like `[PERSON_1]`, and contradiction / clinical red-flag detection. **Privacy Lock** forces `ONLY_ON_DEVICE` so raw notes and paper photos cannot fall back to the cloud. The run button reads `Run on-device hygiene (0 B cloud)` when the lock is on, and `Run hygiene (cloud fallback allowed)` when it is off.
+3. **Human review gate** — side-by-side raw vs redacted notes (raw stays in IndexedDB). Nothing goes to a supervisor briefing until the worker ticks **Approve redacted record for cloud briefing**.
+4. **Cloud supervisor briefing** — `PREFER_IN_CLOUD` with `gemini-3.5-flash-lite` by default for both a single briefing and cross-handover synthesis. `gemini-3.8-flash` (and `gemini-4-hydrogen`) remain allow-listed and can be chosen in the UI or via Remote Config. Only the approved, leak-checked redacted payload is sent.
+5. **Visible `inferenceSource`** on every AI result: “On this device · Gemini Nano” or “In the cloud · Gemini 3.5 Flash-Lite”, plus latency and **payload bytes sent to the cloud** (`0 B` when on-device). When a photo is included, that count includes the image bytes actually attached to the request.
+6. **Seeded benchmark** — FieldKeep vs a naive regex/keyword baseline on the five synthetic text handovers (PII recall, consent-gap detection, contradiction catching). The baseline always runs. The AI column is filled only when the SDK actually ran — never with a mock.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
   subgraph device [This Chrome laptop]
-    Notes[Raw notes + optional JPEG/PNG]
+    Notes[Paper photo or shift notes]
     IDB[(IndexedDB — local only)]
     Nano[Gemini Nano 4<br/>ONLY_ON_DEVICE / PREFER_ON_DEVICE]
     Review[Human review gate]
@@ -46,7 +52,7 @@ flowchart LR
   end
   subgraph cloud [Cloud — only after approval]
     Flash[Gemini 3.5 Flash-Lite / 3.8 Flash<br/>PREFER_IN_CLOUD]
-    Brief[Supervisor briefing + synthesis]
+    Brief[Supervisor handover briefing + synthesis]
     Flash --> Brief
   end
   Review -->|"redacted tokens only<br/>never raw notes or originals"| Flash
@@ -56,9 +62,9 @@ Firebase AI Logic (`firebase/ai`, JS SDK v13.4.0) is the only model API. The app
 
 | Step | Mode | What is sent | Model |
 | --- | --- | --- | --- |
-| Hygiene (Privacy Lock on) | `ONLY_ON_DEVICE` | Raw notes ± JPEG/PNG, on device | Gemini Nano 4 |
+| Hygiene (Privacy Lock on) | `ONLY_ON_DEVICE` | Raw notes ± JPEG/PNG, on device only | Gemini Nano 4 |
 | Hygiene (lock off, text) | `PREFER_ON_DEVICE` | Raw notes; cloud fallback possible | Nano, else Flash-Lite |
-| Hygiene with a photo, lock off | Try `ONLY_ON_DEVICE` with the image; if that fails, retry **text only** with `PREFER_ON_DEVICE` — the photo never goes to the cloud | Nano, else Flash-Lite |
+| Hygiene with a paper photo, lock off | `PREFER_ON_DEVICE` **with the image attached** (`generateContent([prompt, inlineData])`). If Nano is missing, Gemini 3.5 Flash-Lite runs multimodal hygiene in the cloud. The UI warns first and shows the exact payload byte count (text + image). Do not use a real patient form. | Nano, else Flash-Lite |
 | Follow-up questions | `PREFER_ON_DEVICE` (`ONLY_ON_DEVICE` if locked) | Redacted record only | Nano, else Flash-Lite |
 | Supervisor briefing / synthesis | `PREFER_IN_CLOUD` | Approved redacted payload only | Flash-Lite / 3.8 Flash |
 
@@ -74,8 +80,8 @@ The SDK reports `response.inferenceSource` as `"on_device"` or `"in_cloud"` (`In
 - On-device inference on the web is supported for **Chrome on desktop, version 139 or higher**, with Firebase AI Logic JS SDK v12.5.0+. This project pins **firebase 13.4.0**.
 - You must enable `chrome://flags/#prompt-api-for-gemini-nano-multimodal-input` (and **Gemma 4 for Built-in AI** if the flag is listed), restart Chrome, then click **Initialize On-Device Model**. That click is required by Chrome before the model can download. The first download can take several minutes.
 - On-device generation is **single-turn** text (or JPEG/PNG + text) with structured JSON. Multi-turn chat, PDFs, audio, video, and function calling are not used, because they are not supported on-device.
-- Phones and other browsers cannot run Gemini Nano via this web SDK. If Privacy Lock is off, those sessions may fall back to the cloud for *text* hygiene. If Privacy Lock is on, the call fails closed instead of sending raw notes.
-- All demo data is synthetic.
+- Phones and other browsers cannot run Gemini Nano via this web SDK. If Privacy Lock is off, those sessions may fall back to the cloud for text hygiene — and, if a paper photo is attached, for multimodal hygiene too. The capture screen shows a warning and an estimated byte count before you run; the result shows the exact bytes sent. If Privacy Lock is on, the call fails closed instead of sending raw notes or photos.
+- All demo data is synthetic. Do not photograph a real patient register for a public demo.
 
 ## Setup
 
@@ -88,7 +94,7 @@ npm test
 npm run dev
 ```
 
-Without Firebase config the app still opens. It clearly labels itself **Synthetic Benchmark Baseline**: you can load fixtures, save notes locally, and run the regex benchmark. Live hygiene, follow-ups and briefings stay disabled until a Spark project is connected. That is intentional — we do not fake hybrid AI.
+Without Firebase config the app still opens. It clearly labels itself **Synthetic Benchmark Baseline**: you can load the sample paper forms and text fixtures, save notes locally, and run the regex benchmark. Live hygiene, follow-ups and briefings stay disabled until a Spark project is connected. That is intentional — we do not fake hybrid AI.
 
 Production build:
 
@@ -128,7 +134,7 @@ Firebase Hosting on Spark, or any static host, can serve the `dist/` folder. The
 npm test
 ```
 
-Vitest covers baseline redaction, the human-approval gate (including leak checks that block raw notes and originals), word-level diff, IndexedDB storage, Chrome capability probes, fixture integrity, and hybrid routing (Privacy Lock, image-to-cloud prohibition, briefing refused without approval).
+Vitest covers baseline redaction, the human-approval gate (including leak checks that block raw notes and originals), word-level diff, IndexedDB storage, Chrome capability probes, fixture and sample-form integrity, honest privacy copy and run-button labels, payload byte counting (including images), and hybrid routing (Privacy Lock, unlocked photo cloud fallback, briefing refused without approval).
 
 ## License
 

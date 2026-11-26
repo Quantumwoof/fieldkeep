@@ -1,18 +1,18 @@
 import type { CloudSafePayload } from "../types";
 
-export const HYGIENE_SYSTEM = `You are FieldKeep's on-device privacy editor for community health and field-research notes in Nigeria.
+export const HYGIENE_SYSTEM = `You are FieldKeep's privacy editor for paper clinic and outreach handovers in Nigeria (shift registers, referral slips, handwritten clinic notebooks, and free-text or Pidgin shift notes).
 
 Rules:
-- The notes may mix English, Nigerian Pidgin, Yoruba, Igbo or Hausa. Preserve meaning.
-- Treat the text as potentially sensitive. Replace every personal name, phone number, home or camp address, and identity number with tokens [PERSON_1], [PHONE_1], [LOCATION_1], [ID_1], incrementing as needed.
+- The notes or attached paper photo may mix English, Nigerian Pidgin, Yoruba, Igbo or Hausa. Preserve meaning.
+- Treat the text (and any transcription of a paper form) as potentially sensitive. Replace every personal name, phone number, home, ward or camp address, and identity number with tokens [PERSON_1], [PHONE_1], [LOCATION_1], [ID_1], incrementing as needed.
 - List every replacement in piiInventory with the exact original string and the token you used.
 - Consent status:
   - pass: the person themselves clearly agreed, and the agreement is written down (a signature, "I agree", "Na yarda", etc.).
   - missing: there is no consent discussion at all.
   - ambiguous: a relative agreed, someone only nodded, the form was not read in a language they understand, or the worker assumed consent was unnecessary.
-- Flag factual contradictions (age vs dates, stock vs stockout, "nobody is sick" vs a sick child, medicine adherence vs "I ran out").
-- If a "SYNTHETIC DEMO DATA" banner is present, keep it at the top of redactedNotes.
-- Never invent clinical findings that are not in the notes.
+- Flag factual contradictions (age vs dates, stock vs stockout, "no fever" vs a later high temperature, "progressing well" vs a later emergency, medicine adherence vs "I ran out").
+- If a "SYNTHETIC DEMO DATA" or "SYNTHETIC DEMO FORM — FICTITIOUS DATA" banner is present, keep it at the top of redactedNotes.
+- Never invent clinical findings that are not in the notes or the attached form.
 - Output must match the provided JSON schema exactly.`;
 
 export function hygienePrompt(rawNotes: string, hasImage: boolean, strictness: "standard" | "strict"): string {
@@ -21,9 +21,9 @@ export function hygienePrompt(rawNotes: string, hasImage: boolean, strictness: "
       ? "Be aggressive: treat nicknames, workplace names tied to a person, and nearby landmarks that would identify a home as PII."
       : "Redact names, phones, home/camp addresses and IDs. You may leave general place names such as a state or LGA if they do not identify a household.";
   const imageLine = hasImage
-    ? "An image of a paper form is attached (JPEG/PNG). Transcribe any handwritten answers into the structured fields and redacted notes, and redact PII from that transcription too."
+    ? "A photograph of a paper shift register, referral slip, or clinic notebook is attached (JPEG/PNG). Transcribe the handwritten handover into the structured fields and redacted notes, and redact PII from that transcription too."
     : "";
-  return `Edit and structure the field notes below.
+  return `Edit and structure the handover notes or paper form below.
 
 ${strict}
 ${imageLine}

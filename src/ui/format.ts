@@ -57,9 +57,24 @@ export function hygienePrivacyCopy(meta: InferenceMeta | undefined): string {
     return "Inspect every redaction, then explicitly approve a cloud briefing. Raw notes stay in this browser until you approve a briefing.";
   }
   if (meta.source === "on_device") {
-    return "Raw notes stayed on this device (0 B sent to cloud).";
+    return "Raw notes and paper photos stayed on this device (0 B sent to cloud).";
   }
-  return `Privacy Lock was off — hygiene ran in the cloud (${formatBytes(meta.payloadBytesToCloud)} sent). Redacted record still requires your approval before briefing.`;
+  return `Privacy Lock was off — hygiene ran in the cloud (${formatBytes(meta.payloadBytesToCloud)} sent). Redacted handover still requires your approval before briefing.`;
+}
+
+export const HYGIENE_RUN_LABEL_LOCKED = "Run on-device hygiene (0 B cloud)";
+export const HYGIENE_RUN_LABEL_UNLOCKED = "Run hygiene (cloud fallback allowed)";
+
+export function hygieneRunButtonLabel(privacyLock: boolean): string {
+  return privacyLock ? HYGIENE_RUN_LABEL_LOCKED : HYGIENE_RUN_LABEL_UNLOCKED;
+}
+
+/** Honest, pre-run notice shown whenever a paper photo is attached. */
+export function photoPrivacyNotice(opts: { privacyLock: boolean; estimatedBytes: number }): string {
+  if (opts.privacyLock) {
+    return "This paper photo stays on this device. Hygiene will run as ONLY_ON_DEVICE (Gemini Nano). If Nano is not available, the run fails closed — the photo is never sent to the cloud. Turn Privacy Lock off only if you want a cloud fallback for demo testing on a browser without Nano.";
+  }
+  return `Privacy Lock is off. If Gemini Nano is not available on this browser, this paper photo and the accompanying notes will be sent to Gemini 3.5 Flash-Lite in the cloud for multimodal hygiene (estimated ${formatBytes(opts.estimatedBytes)}). The exact byte count will be shown on the result. Do not use a real patient form.`;
 }
 
 export type SessionErrorClearEvent = "hygiene-start" | "privacy-lock-toggle" | "hygiene-success";

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { planHygieneCall } from "../src/firebase/hybrid";
+import { payloadBytesFromParts, planHygieneCall, utf8Bytes } from "../src/firebase/hybrid";
+import { estimateHygienePayloadBytes, imageToPart } from "../src/ai/hygiene";
 import { runHygiene } from "../src/ai/hygiene";
 import { runBriefing, runSynthesis } from "../src/ai/briefing";
 import { runFollowups } from "../src/ai/followups";
@@ -54,10 +55,20 @@ describe("hygiene routing", () => {
     expect(planHygieneCall({ privacyLock: true, hasImage: true, onDeviceReady: true }).attachImage).toBe(true);
   });
 
-  it("never plans to attach an image on a cloud-capable fallback", () => {
-    const unlockedImage = planHygieneCall({ privacyLock: false, hasImage: true, onDeviceReady: true });
-    expect(unlockedImage.mode).toBe("only_on_device");
-    expect(unlockedImage.ifOnDeviceFails).toBe("retry-text-prefer-on-device");
+  it("keeps locked photos on-device and never plans a cloud fallback", () => {
+    const locked = planHygieneCall({ privacyLock: true, hasImage: true, onDeviceReady: false });
+    expect(locked.mode).toBe("only_on_device");
+    expect(locked.attachImage).toBe(true);
+    expect(locked.imageMayGoToCloud).toBe(false);
+    expect(locked.ifOnDeviceFails).toBe("throw");
+  });
+
+  it("allows an unlocked paper photo to follow PREFER_ON_DEVICE, including a cloud fallback", () => {
+    const unlockedImage = planHygieneCall({ privacyLock: false, hasImage: true, onDeviceReady: false });
+    expect(unlockedImage.mode).toBe("prefer_on_device");
+    expect(unlockedImage.attachImage).toBe(true);
+    expect(unlockedImage.imageMayGoToCloud).toBe(true);
+    expect(unlockedImage.ifOnDeviceFails).toBe("throw");
   });
 
   it("prefers on-device for unlocked text-only hygiene", () => {
@@ -79,27 +90,40 @@ describe("hygiene routing", () => {
     expect(JSON.stringify(req.parts)).toContain(RAW);
   });
 
-  it("retries text-only PREFER_ON_DEVICE when an unlocked image call fails, without attaching the image", async () => {
-    const runtime = mockRuntime(async (req) => {
-      const hasImage = req.parts.some((p) => typeof p !== "string");
-      if (hasImage) throw new Error("on-device image failed");
-      return success({ source: "in_cloud", modeRequested: req.mode, payloadBytesToCloud: 50 });
-    });
+  it("attaches the paper photo on an unlocked PREFER_ON_DEVICE call so cloud multimodal hygiene can run", async () => {
     const image = {
       mimeType: "image/jpeg" as const,
       dataUrl: "data:image/jpeg;base64,aaaa",
     };
+    const runtime = mockRuntime(async (req) => {
+      const hasImage = req.parts.some((p) => typeof p !== "string");
+      expect(hasImage).toBe(true);
+      return success({ source: "in_cloud", modeRequested: req.mode, payloadBytesToCloud: 400 });
+    });
     const result = await runHygiene(
       { rawNotes: RAW, image },
       { runtime, privacyLock: false, strictness: "standard" },
     );
-    expect(result.meta.textOnlyFallback).toBe(true);
+    expect(result.meta.textOnlyFallback).toBeFalsy();
     expect(result.meta.source).toBe("in_cloud");
     const calls = vi.mocked(runtime.generate).mock.calls.map((c) => c[0]);
-    expect(calls[0].mode).toBe("only_on_device");
+    expect(calls).toHaveLength(1);
+    expect(calls[0].mode).toBe("prefer_on_device");
     expect(calls[0].parts.some((p) => typeof p !== "string")).toBe(true);
-    expect(calls[1].mode).toBe("prefer_on_device");
-    expect(calls[1].parts.some((p) => typeof p !== "string")).toBe(false);
+  });
+});
+
+describe("payload byte counting", () => {
+  it("counts UTF-8 text and the base64 image body that would be sent on the wire", () => {
+    const image = {
+      mimeType: "image/jpeg" as const,
+      dataUrl: "data:image/jpeg;base64,aaaa",
+    };
+    const parts = ["hello", imageToPart(image)];
+    expect(payloadBytesFromParts(parts)).toBe(utf8Bytes("hello") + utf8Bytes("aaaa"));
+    const estimated = estimateHygienePayloadBytes({ rawNotes: RAW, image }, "standard");
+    expect(estimated).toBeGreaterThan(utf8Bytes(RAW));
+    expect(estimated).toBeGreaterThan(utf8Bytes("aaaa"));
   });
 });
 

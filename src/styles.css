@@ -76,7 +76,7 @@ img { max-width: 100%; }
   margin: 0;
   font-size: 0.78rem;
   color: #c9e6d8;
-  max-width: 28rem;
+  max-width: 42rem;
   line-height: 1.35;
 }
 .top-meta {
@@ -387,6 +387,34 @@ table.score tr:hover td { background: var(--paper-2); }
   background: #eee;
   border-radius: 8px;
   border: 1px solid var(--line);
+}
+.thumb-form, .form-preview .thumb {
+  max-height: 420px;
+  background: #2a2118;
+}
+.form-preview {
+  margin: 10px 0 0;
+}
+.form-preview figcaption {
+  margin-top: 6px;
+  font-size: 0.8rem;
+  color: var(--ink-faint);
+}
+.paper-samples {
+  margin-bottom: 8px;
+}
+.fixture.paper-sample {
+  display: grid;
+  grid-template-columns: 88px 1fr;
+  gap: 10px;
+  align-items: start;
+}
+.fixture.paper-sample img {
+  width: 88px;
+  height: auto;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: #2a2118;
 }
 
 .brief-list { margin: 0; padding-left: 1.1rem; }

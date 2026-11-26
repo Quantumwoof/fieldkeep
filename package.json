@@ -1,0 +1,32 @@
+{
+  "name": "fieldkeep",
+  "version": "1.0.0",
+  "private": true,
+  "description": "FieldKeep \u2014 Raw interviews stay on the device. Clean briefings leave only when you say so.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "author": "Joshua Jubelo",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "firebase": "^13.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "fake-indexeddb": "^6.2.8",
+    "happy-dom": "^21.0.4",
+    "jsdom": "^31.0.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.8",
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^5.1.2"
+  }
+}

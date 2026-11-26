@@ -1,0 +1,52 @@
+import type { InferenceMeta, InferenceSourceValue } from "../types";
+
+export function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+export function formatMs(ms: number): string {
+  return `${Math.max(0, Math.round(ms))} ms`;
+}
+
+export function formatBytes(bytes: number): string {
+  if (bytes === 0) return "0 B";
+  if (bytes < 1024) return `${bytes} B`;
+  return `${(bytes / 1024).toFixed(1)} KB`;
+}
+
+export function sourceLabel(source: InferenceSourceValue, modelLabel: string): { className: string; text: string } {
+  if (source === "on_device") {
+    return { className: "pill pill-on-device", text: `On this device · ${modelLabel || "Gemini Nano"}` };
+  }
+  return { className: "pill pill-in-cloud", text: `In the cloud · ${modelLabel || "Gemini 3.5 Flash-Lite"}` };
+}
+
+export function metaBadge(meta: InferenceMeta): string {
+  const src = sourceLabel(meta.source, meta.modelLabel);
+  const fallback = meta.textOnlyFallback
+    ? `<span class="pill pill-warn">Image kept local · text-only fallback</span>`
+    : "";
+  return `<span class="${src.className}" title="inferenceSource from the Firebase AI Logic SDK">${escapeHtml(src.text)}</span>
+    <span class="pill pill-off">${formatMs(meta.latencyMs)}</span>
+    <span class="pill ${meta.payloadBytesToCloud === 0 ? "pill-ok" : "pill-in-cloud"}">Payload to cloud: ${formatBytes(meta.payloadBytesToCloud)}</span>
+    ${fallback}`;
+}
+
+export function formatWhen(iso?: string): string {
+  if (!iso) return "";
+  try {
+    return new Intl.DateTimeFormat("en-GB", {
+      day: "2-digit",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(new Date(iso));
+  } catch {
+    return iso;
+  }
+}
